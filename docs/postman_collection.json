@@ -1,0 +1,94 @@
+{
+	"info": {
+		"_postman_id": "legaleyze-collection",
+		"name": "LegalEYZE API",
+		"description": "API collection for LegalEYZE AI Legal Platform",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"item": [
+		{
+			"name": "Health Check",
+			"request": {
+				"method": "GET",
+				"header": [],
+				"url": {
+					"raw": "{{baseUrl}}/api/v1/health",
+					"host": [
+						"{{baseUrl}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"health"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Analyze Incident",
+			"request": {
+				"method": "POST",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"body": {
+					"mode": "raw",
+					"raw": "{\n    \"query_text\": \"I received a message from a police officer asking for my OTP to clear a fine. Is this real?\",\n    \"language\": \"en\"\n}"
+				},
+				"url": {
+					"raw": "{{baseUrl}}/api/v1/instant-help/analyze",
+					"host": [
+						"{{baseUrl}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"instant-help",
+						"analyze"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "Check Document",
+			"request": {
+				"method": "POST",
+				"header": [
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"body": {
+					"mode": "raw",
+					"raw": "{\n    \"document_text\": \"URGENT: Your account will be frozen in 2 hours. Pay INR 5000 to UPI ID: safe@upi. Click http://bit.ly/pay-fine\",\n    \"filename\": \"notice.txt\"\n}"
+				},
+				"url": {
+					"raw": "{{baseUrl}}/api/v1/documents/check",
+					"host": [
+						"{{baseUrl}}"
+					],
+					"path": [
+						"api",
+						"v1",
+						"documents",
+						"check"
+					]
+				}
+			},
+			"response": []
+		}
+	],
+	"variable": [
+		{
+			"key": "baseUrl",
+			"value": "http://localhost:8000",
+			"type": "string"
+		}
+	]
+}
