@@ -96,7 +96,7 @@ const DocumentCheck = () => {
     try {
       if (IS_STATIC_PAGES) {
         if (!isPlainTextOrEmail) {
-          setError('Image OCR (PNG/JPEG) and PDF extraction require the Python backend; on static GitHub Pages please upload .eml/.txt or paste extracted text.');
+          setError('File processing (OCR/PDF) is currently restricted to local .eml or .txt files on this version. Please paste the text below for full analysis.');
           return;
         }
         const content = await file.text();

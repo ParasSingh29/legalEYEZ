@@ -98,7 +98,7 @@ const LedgerTable = ({ variables, safetyScore, isHardBlock, textConfidence }: Le
       ))}
       <div className="p-3.5 bg-muted/30 flex items-center justify-between gap-2">
         <span className="text-[11px] font-bold uppercase tracking-wider text-primary">
-          Final Score S = 100 × Base × P_ling × P_int
+          Final Score S = 100 · (C<sub>auth</sub><sup>0.75</sup> · C<sub>layout</sub><sup>0.25</sup>) · P<sub>ling</sub> · P<sub>int</sub>
         </span>
         <span className="font-mono font-bold text-sm text-primary shrink-0">{safetyScore}</span>
       </div>

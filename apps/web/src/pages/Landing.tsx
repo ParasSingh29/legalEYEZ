@@ -129,17 +129,17 @@ const Landing = () => {
         </div>
       </section>
 
-      {/* Multiplicative Safety Formula */}
+      {/* Safety Formula */}
       <section className="bg-white border border-muted rounded-3xl p-4 flex flex-col gap-3.5">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl bg-accent/10 flex items-center justify-center text-accent shrink-0">
             <FunctionSquare className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <h2 className="font-serif text-base font-semibold text-primary">Safety Score (Eq. 1–12)</h2>
-            <p className="text-[10px] text-muted-foreground font-mono truncate">
-              100 × (C_auth^0.75 · C_layout^0.25) × P_ling × P_int
-            </p>
+            <h2 className="font-serif text-base font-semibold text-primary">Safety Score Formula</h2>
+            <div className="font-mono text-xs font-bold text-accent">
+              S = 100 · (C<sub>auth</sub><sup>0.75</sup> · C<sub>layout</sub><sup>0.25</sup>) · P<sub>ling</sub> · P<sub>int</sub>
+            </div>
           </div>
         </div>
         <div className="grid grid-cols-2 gap-2">

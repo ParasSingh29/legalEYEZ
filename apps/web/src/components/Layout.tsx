@@ -29,14 +29,6 @@ const Layout = ({ children }: LayoutProps) => {
             </div>
             <span className="font-serif text-lg font-semibold tracking-tight text-primary">LegalEYEZ</span>
           </Link>
-
-          <Link
-            to="/privacy-method"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-risk-safe/10 border border-risk-safe/25 text-[11px] font-semibold text-risk-safe hover:bg-risk-safe/15 transition-colors whitespace-nowrap"
-          >
-            <Lock className="w-3 h-3 shrink-0" />
-            <span>No-Retention · RAM</span>
-          </Link>
         </header>
 
         {/* Scrollable mobile content area */}

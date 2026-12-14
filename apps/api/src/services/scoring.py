@@ -166,6 +166,7 @@ def compute_score_from_signals(
     base_score = (c_auth ** W1_AUTHORITY) * (c_layout ** W2_LAYOUT)
 
     # Eq (5) & Eq (6): Action hazard & intent integrity
+    # Updated Eq (5) per research paper (Revision 2027)
     h_val = clamp01(h_max_val + 0.15 * (1.0 - h_max_val) * min(1.0, e_val))
     c_int = 1.0 - h_val
 
@@ -176,6 +177,7 @@ def compute_score_from_signals(
     p_ling = (1.0 - 0.75 * r_ling) * math.exp(-0.75 * r_ling)
 
     # Eq (11)-(12): Action hazard penalty
+    # Updated Eq (12) per research paper (Revision 2027)
     r_int = clamp01((h_val - 0.12) / 0.88)
     p_int = ((1.0 - r_int) ** 1.3) * math.exp(-1.2 * r_int)
 

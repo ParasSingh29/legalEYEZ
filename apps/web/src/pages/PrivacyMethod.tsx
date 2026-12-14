@@ -55,15 +55,27 @@ const PrivacyMethod = () => {
 
       {/* Scoring Formula */}
       <section className="bg-white border border-muted rounded-3xl p-4 flex flex-col gap-3">
-        <h2 className="font-serif text-lg font-semibold text-primary">Scoring Formulation (Eq. 1–12)</h2>
-        <div className="p-3 rounded-2xl bg-muted/40 border border-muted font-mono text-[11px] text-primary leading-relaxed break-words">
-          S = 100 × (C_auth^0.75 · C_layout^0.25) × P_ling × P_int
+        <h2 className="font-serif text-lg font-semibold text-primary">Safety Score Formula</h2>
+        <div className="p-4 rounded-2xl bg-muted/40 border border-muted font-mono text-sm text-primary leading-relaxed text-center">
+          <div className="text-xs text-muted-foreground mb-2">Equation (1)</div>
+          <div className="font-bold text-base">
+            S = 100 · (C<sub>auth</sub><sup>0.75</sup> · C<sub>layout</sub><sup>0.25</sup>) · P<sub>ling</sub> · P<sub>int</sub>
+          </div>
         </div>
-        <ul className="flex flex-col gap-2.5 text-xs text-muted-foreground leading-relaxed">
-          <li><strong className="text-primary">Sender Authority (C_auth):</strong> DKIM/S-MIME (0.40), domain (0.40), and brand-matched seal (0.20), scaled by (0.25 + 0.75M) when a seal is present.</li>
-          <li><strong className="text-primary">Layout Consistency (C_layout):</strong> 1 − clamp(D) from OCR margin and font-block discrepancy.</li>
-          <li><strong className="text-primary">Penalties (P_ling, P_int):</strong> Exponential penalties on urgency U (attenuated when authority &amp; integrity are high) and action hazard H.</li>
-        </ul>
+        <div className="grid grid-cols-1 gap-3 mt-2">
+          <div className="text-xs text-muted-foreground leading-relaxed">
+            <div className="font-bold text-primary mb-1">C<sub>auth</sub> (Authority)</div>
+            Eq (2-3): DKIM/S-MIME, Domain, and Brand-Matched Seals.
+          </div>
+          <div className="text-xs text-muted-foreground leading-relaxed">
+            <div className="font-bold text-primary mb-1">C<sub>layout</sub> (Consistency)</div>
+            Eq (4): Multi-margin alignment and font-block discrepancy check.
+          </div>
+          <div className="text-xs text-muted-foreground leading-relaxed">
+            <div className="font-bold text-primary mb-1">P<sub>ling</sub> & P<sub>int</sub> (Penalties)</div>
+            Eq (9-12): Exponential linguistic coercion and action-hazard attenuations.
+          </div>
+        </div>
       </section>
 
       {/* Three-Tier Alert Gates */}
