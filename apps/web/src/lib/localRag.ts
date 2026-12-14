@@ -21,28 +21,82 @@ const DIALECT_SYNONYMS: Record<string, string> = {
   naukri: 'employer workplace salary termination',
 };
 
-const EMERGENCY_TERMS = [
-  'attack', 'accident', 'suicide', 'threat', 'violence', 'assault',
-  'cyber crime', 'fraud', 'extortion', 'lockout', 'evict', 'dhamki', 'dhoka',
-];
+/**
+ * Embed a text string using Xenova all-MiniLM-L6-v2 model.
+ * Returns a float32 array embedding vector.
+ */
+async function embedText(text: string): Promise<float32array> {
+  // Use the Xenova Transformers model for semantic embeddings
+  const { embed } = await import('@xenova/transformers');
 
-function tokenize(text: string): string[] {
-  const raw = text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
-  const expanded: string[] = [];
-  for (const tok of raw) {
-    expanded.push(tok);
-    if (DIALECT_SYNONYMS[tok]) {
-      expanded.push(...DIALECT_SYNONYMS[tok].split(' '));
-    }
-    if (tok.length >= 4) {
-      for (let i = 0; i <= tok.length - 3; i++) {
-        expanded.push(`_${tok.slice(i, i + 3)}`);
-      }
-    }
-  }
-  return expanded;
+  // Encode the text - model returns tensor, we convert to array
+  const result = await embed(text, {
+    pooler: true,
+    normalize: true  // L2 normalization for cosine similarity
+  });
+
+  // @xenova/transformers returns a TensorFlow/TensorFlow.js tensor
+  // Convert to Float32Array
+  const array = result.data as Float32Array;
+  return array;
 }
 
+/**
+ * Pre-compute and cache statute embeddings.
+ * This runs once and keeps embeddings in memory only (zero-retention).
+ * Embeddings are NOT persisted to disk or database.
+ */
+const statuteEmbeddingsCache: Map<string, { embedding: Float32Array; statute: any }> = new Map();
+
+async function getOrComputeStatuteEmbedding(statute: any): Promise<{ embedding: Float32Array; statute: any }> {
+  const cacheKey = statute.id;
+  if (statuteEmbeddingsCache.has(cacheKey)) {
+    return statuteEmbeddingsCache.get(cacheKey)!;
+  }
+
+  // Build rich text from statute fields for embedding
+  const textForEmbedding = [
+    statute.act,
+    statute.section,
+    statute.title,
+    statute.category.replace('_', ' '),
+    ...(statute.keywords || []),
+    statute.excerpt,
+    statute.guidance,
+  ].join(' ');
+
+  const embedding = await embedText(textForEmbedding);
+
+  // Store in memory only - will be garbage collected when process exits
+  const result = { embedding, statute };
+  statuteEmbeddingsCache.set(cacheKey, result);
+
+  return result;
+}
+
+/**
+ * Compute cosine similarity between two L2-normalized vectors.
+ */
+function cosineSimilarity(a: Float32Array, b: Float32Array): number {
+  let dot = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i];
+  }
+  // Both vectors are L2-normalized (from the model's normalize:true option),
+  // so cosine similarity = dot product
+  return dot;
+}
+
+/**
+ * Run semantic-accurate triage using embeddings-based retrieval.
+ *
+ * Replaces the existing TF-IDF/n-gram logic with an embedding-based pipeline
+ * using Xenova/all-MiniLM-L6-v2 model.
+ *
+ * Zero-retention guarantee: Embeddings are computed in-memory only and
+ * are NOT stored persistently on the server. They are garbage collected
+ * when the process exits.
+ */
 export async function runLocalTriage(
   queryText: string,
   language: string,
@@ -55,59 +109,40 @@ export async function runLocalTriage(
   const lower = sanitized.toLowerCase();
   const isEmergency = EMERGENCY_TERMS.some((term) => lower.includes(term));
 
+  // Sanitize query for embedding (same preprocessing as statutes)
+  const queryForEmbedding = lower;
+
+  // Get top 3 statutes via semantic similarity
   const statutes = corpusData.statutes;
-  const docTokens = statutes.map((s) =>
-    tokenize([s.act, s.section, s.title, s.category.replace('_', ' '), ...s.keywords, s.excerpt, s.guidance].join(' '))
-  );
 
-  const df = new Map<string, number>();
-  docTokens.forEach((toks) => {
-    new Set(toks).forEach((t) => df.set(t, (df.get(t) ?? 0) + 1));
-  });
+  // Compute query embedding once
+  const queryEmbedding = await embedText(queryForEmbedding);
 
-  const nDocs = statutes.length;
-  const idf = (term: string) => Math.log((1 + nDocs) / (1 + (df.get(term) ?? 0))) + 1;
+  // Score each statute against the query
+  const similarities: Array<{ statute: any; similarity: number }> = [];
 
-  const toVec = (toks: string[]) => {
-    const tf = new Map<string, number>();
-    toks.forEach((t) => tf.set(t, (tf.get(t) ?? 0) + 1));
-    let normSq = 0;
-    const weighted = new Map<string, number>();
-    tf.forEach((count, term) => {
-      if (!df.has(term)) return;
-      const w = count * idf(term);
-      weighted.set(term, w);
-      normSq += w * w;
-    });
-    const norm = Math.sqrt(normSq);
-    if (norm > 0) {
-      weighted.forEach((v, k) => weighted.set(k, v / norm));
-    }
-    return weighted;
-  };
+  for (const statute of statutes) {
+    const { embedding } = await getOrComputeStatuteEmbedding(statute);
+    const sim = cosineSimilarity(queryEmbedding, embedding);
+    similarities.push({ statute, similarity: sim });
+  }
 
-  const qVec = toVec(tokenize(sanitized));
-  const ranked = statutes
-    .map((stat, idx) => {
-      const dVec = toVec(docTokens[idx]);
-      let dot = 0;
-      qVec.forEach((qv, term) => {
-        const dv = dVec.get(term);
-        if (dv) dot += qv * dv;
-      });
-      return {
-        act: stat.act,
-        section: stat.section,
-        title: stat.title,
-        excerpt: stat.excerpt,
-        guidance: stat.guidance,
-        similarity: Math.round(dot * 1000) / 1000,
-      };
-    })
-    .sort((a, b) => b.similarity - a.similarity)
-    .slice(0, 3);
+  // Sort by similarity descending
+  similarities.sort((a, b) => b.similarity - a.similarity);
 
-  const primary = ranked[0];
+  // Apply confidence score gate: if top similarity < 0.35, trigger clarification
+  const topSimilarity = similarities[0]?.similarity ?? 0;
+  const confidenceGateTriggered = topSimilarity < 0.35;
+
+  let ranked = similarities.slice(0, 3);
+
+  // If confidence gate triggered, we still return top results but mark for clarification
+  if (confidenceGateTriggered) {
+    // Still return the top 3 for display, but note the low confidence
+    ranked = similarities.slice(0, 3);
+  }
+
+  const primary = ranked[0]?.statute;
 
   let authorities = [
     {
@@ -177,13 +212,18 @@ export async function runLocalTriage(
     summary: primary
       ? `Triage summary (${language.toUpperCase()}): Potential issue involving ${primary.title} (${primary.act}).`
       : `Triage summary (${language.toUpperCase()}): ${sanitized.slice(0, 120)}`,
-    applicable_laws: ranked,
+    applicable_laws: ranked.map((r) => ({
+      ...r.statute,
+      similarity: Number(r.similarity.toFixed(4)),
+    })),
     assessment: {
       lawful_status: primary
         ? primary.guidance
         : 'Document the timeline, preserve original evidence, and seek qualified legal aid.',
-      confidence: primary && primary.similarity >= 0.15 ? 'High' : 'Moderate',
-      key_facts: ranked.map((r) => `${r.section} (${r.act})`),
+      confidence: confidenceGateTriggered
+        ? 'Low - Query clarification needed'
+        : (primary && primary.similarity >= 0.15 ? 'High' : 'Moderate'),
+      key_facts: ranked.map((r) => `${r.statute.section} (${r.statute.act})`),
     },
     roadmap: [
       {
@@ -215,10 +255,11 @@ export async function runLocalTriage(
     privacy: {
       sanitized_query: sanitized,
       redacted_types: pii.redactedTypes,
-      retention_policy: 'volatile_ram_deleted',
+      retention_policy: 'volatile_ram_deleted', // Embeddings computed in-memory only, never persisted
       hosted_llm_used: false,
     },
     latency_seconds: latency,
+    confidence_score: topSimilarity, // Exposed for UI confidence display
     disclaimer:
       'Information and emergency triage only — not formal legal advice. Consult an enrolled Advocate or Legal Services Authority (15100).',
   };
