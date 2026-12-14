@@ -3,7 +3,33 @@
 @tailwind utilities;
 
 @layer base {
-  body {
-    @apply bg-background text-foreground;
+  html {
+    -webkit-tap-highlight-color: transparent;
   }
+
+  body {
+    @apply bg-[#e8e5de] text-foreground overflow-hidden;
+  }
+
+  button,
+  a,
+  select,
+  input,
+  textarea {
+    touch-action: manipulation;
+  }
+}
+
+/* Subtle mobile-style thin scrollbar inside the viewport container */
+.mobile-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
+.mobile-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.mobile-scroll::-webkit-scrollbar-thumb {
+  background: rgba(30, 41, 59, 0.16);
+  border-radius: 9999px;
 }

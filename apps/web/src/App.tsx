@@ -4,6 +4,7 @@ import Layout from './components/Layout';
 import Landing from './pages/Landing';
 import InstantHelp from './pages/InstantHelp';
 import DocumentCheck from './pages/DocumentCheck';
+import PrivacyMethod from './pages/PrivacyMethod';
 
 function App() {
   return (
@@ -13,7 +14,7 @@ function App() {
           <Route path="/" element={<Landing />} />
           <Route path="/instant-help" element={<InstantHelp />} />
           <Route path="/document-check" element={<DocumentCheck />} />
-          <Route path="/history" element={<div className="p-8 font-serif text-2xl">Coming Soon: Case History</div>} />
+          <Route path="/privacy-method" element={<PrivacyMethod />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Layout>

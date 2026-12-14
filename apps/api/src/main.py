@@ -9,8 +9,8 @@ from src.api.v1.instant_help import router as instant_help_router
 
 limiter = Limiter(key_func=get_remote_address)
 app = FastAPI(
-    title="LegalEYZE API",
-    description="AI Legal First-Response & Document Safety Platform API",
+    title="LegalEYEZ API",
+    description="Real-Time Emergency Legal Triage & Automated Correspondence Verification API",
     version="1.0.0"
 )
 
@@ -33,6 +33,7 @@ app.include_router(instant_help_router, prefix=settings.API_V1_STR)
 async def health_check(request: Request):
     return {
         "status": "healthy",
-        "app": "LegalEYZE API",
-        "env": settings.APP_ENV
+        "app": "LegalEYEZ API",
+        "env": settings.APP_ENV,
+        "retention_policy": "volatile_ram_no_retention"
     }

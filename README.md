@@ -1,59 +1,22 @@
-# LegalEYZE — AI Legal First-Response
+# LegalEYEZ — Real-Time Emergency Triage & Correspondence Verification
 
-LegalEYZE is a production-grade AI platform for legal clarity and document safety, specifically designed for the Indian context.
+LegalEYEZ is a two-module AI platform designed for the Indian context with a strict no-retention privacy design.
 
 ## Features
 
-### 1. Instant Help (Incident Mode)
-- Describe situations in any Indian language or English.
-- Get summaries, relevant Indian statutes (BNS, IT Act, etc.), and emergency roadmaps.
-- Emergency detection with one-tap help markers.
+### 1. Real-Time Emergency Assistance (`/instant-help`)
+- Captures spoken crisis descriptions in WAV/FLAC audio (local Whisper transcription) or typed regional/code-switched text.
+- Runs an on-device PII sanitization filter (names, telephone numbers, home addresses, payment-card details) and requires explicit user consent before sending anonymized text to Google Gemini.
+- Retrieves indexed Indian statutory clauses (`corpus/indian_statutes.json`) via cosine similarity and returns step-by-step action roadmaps with GIS routing to nearby police, courts, or legal aid (`112`, `1930`, `15100`).
 
-### 2. Document Check
-- Upload or paste documents to verify authenticity.
-- **Deterministic Scoring Engine**: Evaluates safety based on sender, link safety, payment requests, urgency, official markers, and legal validity.
-- Inline highlighting of red flags.
+### 2. Automated Correspondence Verification (`/document-check`)
+- Accepts PNG/JPEG camera scans (with local deskewing and histogram equalization), PDFs, EML emails, and pasted text in volatile memory.
+- Runs deterministic pre-checks (`is_hard_block` for threat hashes, active payloads, and DMARC `p=reject` failures) before layout-aware OCR and multiplicative scoring (Equations 1–12):
+  `S = 100 * (C_auth^0.75 * C_layout^0.25) * P_ling * P_int`
+- Outputs three colour-coded alert tiers: **Safe** (`S >= 75` and confidence `>= 0.50`), **Suspicious** (`50 <= S < 75` or extraction confidence `< 0.50`), and **Unsafe** (`S < 50` or `is_hard_block = 1`).
 
 ## Tech Stack
 
-- **Frontend**: React, TypeScript, Tailwind CSS, shadcn/ui.
-- **Backend**: FastAPI, SQLAlchemy 2.0 (Async), PostgreSQL + pgvector, Redis.
-- **AI**: LLM-agnostic (Gemini/OpenAI/Sarvam), RAG for legal corpus.
-
-## Getting Started
-
-### Prerequisites
-- Docker & Docker Compose
-- Python 3.11+ (if running locally)
-- Node.js 20+
-
-### One-Command Setup (Docker)
-```bash
-docker-compose up --build
-```
-
-### Manual Setup
-
-#### 1. Backend
-```bash
-cd apps/api
-pip install -e .
-uvicorn src.main:app --reload
-```
-
-#### 2. Frontend
-```bash
-cd apps/web
-npm install
-npm run dev
-```
-
-## Folder Structure
-- `apps/api`: FastAPI backend.
-- `apps/web`: React frontend.
-- `corpus/`: JSON files for legal statutes.
-- `docs/`: Postman collection and architecture diagrams.
-
----
-Co-Authored-By: Claude Code <noreply@anthropic.com>
-🤖 Generated with [Claude Code](https://claude.com/claude-code)
+- **Frontend:** React, TypeScript, Tailwind CSS, Vite
+- **Backend:** FastAPI, Python 3.12, Faster-Whisper, RapidOCR, PyMuPDF, OpenCV, NumPy
+- **Privacy:** Client-side + server-side PII scrubbing, volatile RAM execution (zero database retention)

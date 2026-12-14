@@ -5,6 +5,16 @@ build/
 dist/
 wheels/
 *.egg-info
+.pytest_cache/
 
 # Virtual environments
+.venv/
 .venv
+
+# Node dependencies
+node_modules/
+
+# Environment & local credential scripts
+.env
+apps/api/setup_supabase.py
+apps/api/test_db.py

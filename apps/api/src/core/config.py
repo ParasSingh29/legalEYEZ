@@ -1,4 +1,7 @@
+from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT_ENV = Path(__file__).resolve().parents[4] / ".env"
 
 class Settings(BaseSettings):
     APP_ENV: str = "development"
@@ -18,6 +21,6 @@ class Settings(BaseSettings):
     OVERPASS_URL: str = "https://overpass-api.de/api/interpreter"
     NOMINATIM_URL: str = "https://nominatim.openstreetmap.org/search"
 
-    model_config = SettingsConfigDict(env_file="../../.env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=str(ROOT_ENV), extra="ignore")
 
 settings = Settings()
