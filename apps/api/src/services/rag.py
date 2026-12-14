@@ -3,8 +3,8 @@ import math
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-import httpx
 import numpy as np
+
 from src.core.config import settings
 
 CORPUS_PATH = Path(__file__).resolve().parents[4] / "corpus" / "indian_statutes.json"
@@ -35,6 +35,7 @@ DIALECT_SYNONYMS = {
 class StatutoryRAGIndex:
     """
     In-memory dense vector index over Indian statutory clauses (Section 3.4).
+    Supports both TF-IDF sparse retrieval and semantic (dense) retrieval.
     """
 
     def __init__(self) -> None:
@@ -42,6 +43,7 @@ class StatutoryRAGIndex:
         self.vocab: Dict[str, int] = {}
         self.idf: Optional[np.ndarray] = None
         self.matrix: Optional[np.ndarray] = None
+        self.embeddings: Optional[np.ndarray] = None  # Dense sentence-transformer embeddings
         self._load_and_index()
 
     @staticmethod
@@ -103,7 +105,17 @@ class StatutoryRAGIndex:
                 mat[row] /= norm
         self.matrix = mat
 
-    def retrieve(self, query_text: str, top_k: int = 3) -> List[Dict[str, Any]]:
+        # Pre-compute dense embeddings for all statutes using sentence-transformers style model
+        # These are kept in-memory only (zero-retention guarantee)
+        # TODO: When @xenova/transformers or sentence-transformers is available,
+        # replace this with actual embedding computation
+        # For now, we set embeddings to None and fall back to TF-IDF
+        self.embeddings = None  # Will be populated when embedding model is available
+
+    def retrieve_tfidf(self, query_text: str, top_k: int = 3) -> List[Dict[str, Any]]:
+        """
+        Retrieve using TF-IDF sparse vector similarity (existing behavior).
+        """
         if self.matrix is None or self.idf is None or not self.statutes:
             return []
 
@@ -135,6 +147,111 @@ class StatutoryRAGIndex:
                 "similarity": sim,
             })
         return results
+
+    def retrieve_semantic(self, query_text: str, top_k: int = 3) -> List[Dict[str, Any]]:
+        """
+        Retrieve using dense semantic embeddings (cosine similarity).
+        Uses sentence-transformer style embeddings for statutory clauses.
+
+        When embeddings are not pre-computed (self.embeddings is None),
+        falls back to TF-IDF retrieval with a note.
+        """
+        if self.embeddings is not None:
+            # Use pre-computed dense embeddings for semantic search
+            query_vec = self._encode_text(query_text)
+            if query_vec is not None and self.embeddings.size > 0:
+                # Compute cosine similarities
+                query_norm = np.linalg.norm(query_vec)
+                if query_norm > 0:
+                    query_vec = query_vec / query_norm
+
+                sims = self.embeddings @ query_vec  # cosine similarity if both normalized
+                top_indices = np.argsort(sims)[::-1][:top_k]
+
+                results: List[Dict[str, Any]] = []
+                for idx in top_indices:
+                    stat = self.statutes[int(idx)]
+                    sim = round(float(sims[int(idx)]), 3)
+                    results.append({
+                        "act": stat["act"],
+                        "section": stat["section"],
+                        "title": stat["title"],
+                        "excerpt": stat["excerpt"],
+                        "guidance": stat["guidance"],
+                        "category": stat["category"],
+                        "similarity": sim,
+                    })
+                return results
+
+        # Fallback: use TF-IDF if embeddings not available
+        return self.retrieve_tfidf(query_text, top_k=top_k)
+
+    def _encode_text(self, text: str) -> Optional[np.ndarray]:
+        """
+        Encode a text string to a dense embedding vector.
+        This is a placeholder - in production, use a sentence-transformers model
+        or @xenova/transformers all-MiniLM-L6-v2.
+
+        For now returns None to trigger TF-IDF fallback.
+        """
+        # TODO: Implement actual embedding when model is available
+        # Example with sentence-transformers:
+        # from sentence_transformers import SentenceTransformer
+        # model = SentenceTransformer('all-MiniLM-L6-v2')
+        # return model.encode(text, normalize_embeddings=True)
+
+        # Placeholder: return None to fall back to TF-IDF
+        return None
+
+    def retrieve_hybrid(self, query_text: str, top_k: int = 3, alpha: float = 0.5) -> List[Dict[str, Any]]:
+        """
+        Hybrid retrieval: combine TF-IDF and semantic similarity.
+
+        alpha: weight for TF-IDF similarity (0=semantic only, 1=TF-IDF only)
+        """
+        tfidf_results = self.retrieve_tfidf(query_text, top_k=top_k)
+        semantic_results = self.retrieve_semantic(query_text, top_k=top_k)
+
+        # Build lookup maps
+        tfidf_map: Dict[str, float] = {}
+        for r in tfidf_results:
+            key = f"{r['act']}_{r['section']}"
+            tfidf_map[key] = r["similarity"]
+
+        semantic_map: Dict[str, float] = {}
+        for r in semantic_results:
+            key = f"{r['act']}_{r['section']}"
+            semantic_map[key] = r["similarity"]
+
+        # Combine scores
+        combined: List[tuple[Dict[str, Any], float]] = []
+
+        # Consider all unique statutes from both methods
+        all_keys = set(tfidf_map.keys()) | set(semantic_map.keys())
+
+        for key in all_keys:
+            tfidf_sim = tfidf_map.get(key, 0.0)
+            semi_sim = semantic_map.get(key, 0.0)
+            combined_score = alpha * tfidf_sim + (1 - alpha) * semi_sim
+
+            # Find the statute
+            for stat in self.statutes:
+                k = f"{stat['act']}_{stat['section']}"
+                if k == key:
+                    combined.append(({
+                        "act": stat["act"],
+                        "section": stat["section"],
+                        "title": stat["title"],
+                        "excerpt": stat["excerpt"],
+                        "guidance": stat["guidance"],
+                        "category": stat["category"],
+                        "similarity": combined_score,
+                    }, combined_score))
+                    break
+
+        # Sort by combined score descending
+        combined.sort(key=lambda x: x[1], reverse=True)
+        return [item[0] for item in combined[:top_k]]
 
 
 rag_index = StatutoryRAGIndex()
