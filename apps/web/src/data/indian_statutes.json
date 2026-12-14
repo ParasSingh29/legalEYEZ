@@ -1,0 +1,145 @@
+{
+  "jurisdiction": "India",
+  "statutes": [
+    {
+      "id": "bns-318",
+      "act": "Bharatiya Nyaya Sanhita (BNS), 2023",
+      "section": "Section 318",
+      "title": "Cheating and Dishonest Inducement",
+      "category": "cyber_fraud",
+      "keywords": ["fraud", "scam", "cheat", "upi", "otp", "fake", "impersonate", "wire transfer", "fine", "arrest warrant", "digital arrest", "cyber crime", "money"],
+      "excerpt": "Whoever, by deceiving any person, fraudulently or dishonestly induces the person so deceived to deliver any property to any person, or to consent that any person shall retain any property, commits cheating.",
+      "guidance": "Do not transfer money or share OTP/PINs. Report immediately on 1930 and cybercrime.gov.in with transaction UTRs and caller details."
+    },
+    {
+      "id": "bns-308",
+      "act": "Bharatiya Nyaya Sanhita (BNS), 2023",
+      "section": "Section 308",
+      "title": "Extortion and Coercive Threat",
+      "category": "emergency_threat",
+      "keywords": ["threat", "blackmail", "extortion", "coercion", "arrest", "lockout", "force", "sextortion", "harass", "pay immediately"],
+      "excerpt": "Whoever intentionally puts any person in fear of any injury to that person, or to any other, and thereby dishonestly induces the person so put in fear to deliver any property or valuable security, commits extortion.",
+      "guidance": "Preserve all threat messages, call recordings, and caller IDs without paying. Dial 112 if there is imminent physical danger."
+    },
+    {
+      "id": "bns-115-351",
+      "act": "Bharatiya Nyaya Sanhita (BNS), 2023",
+      "section": "Section 115 & Section 351",
+      "title": "Voluntarily Causing Hurt & Criminal Intimidation",
+      "category": "physical_emergency",
+      "keywords": ["attack", "assault", "violence", "hit", "beaten", "injury", "threaten", "kill", "unsafe", "emergency", "accident"],
+      "excerpt": "Criminalizes physical assault causing bodily pain or injury and threatening any person with injury to person, reputation, or property with intent to cause alarm.",
+      "guidance": "Move to a safe location immediately, dial 112 for police/ambulance dispatch, and seek medical documentation (MLC) if injured."
+    },
+    {
+      "id": "it-66c-66d",
+      "act": "Information Technology Act, 2000",
+      "section": "Sections 66C & 66D",
+      "title": "Identity Theft & Cheating by Personation Using Computer Resource",
+      "category": "cyber_fraud",
+      "keywords": ["phishing", "impersonation", "identity", "password", "otp", "aadhaar", "pan", "email", "spoof", "link", "hacked", "cyber crime"],
+      "excerpt": "Penalizes fraudulent or dishonest use of an electronic signature, password, or unique identification feature of another person, and cheating by personating by means of any communication device or computer resource.",
+      "guidance": "Report spoofed links, fake notices, or compromised accounts to 1930 and your bank's fraud desk to place an immediate lien."
+    },
+    {
+      "id": "it-66e",
+      "act": "Information Technology Act, 2000",
+      "section": "Section 66E",
+      "title": "Violation of Privacy",
+      "category": "cyber_privacy",
+      "keywords": ["photo", "video", "private", "leak", "privacy", "camera", "intimate", "share", "blackmail"],
+      "excerpt": "Punishes intentionally or knowingly capturing, publishing, or transmitting the image of a private area of any person without consent under circumstances violating privacy.",
+      "guidance": "Capture URLs and account handles as evidence, report on cybercrime.gov.in, and submit an urgent platform takedown request under IT Rules 2021."
+    },
+    {
+      "id": "tpa-106-108",
+      "act": "Transfer of Property Act, 1882",
+      "section": "Sections 106 & 108",
+      "title": "Lease Termination Notice & Lessee Protections",
+      "category": "landlord_tenant",
+      "keywords": ["landlord", "tenant", "rent", "evict", "eviction", "security deposit", "deposit", "lease", "lockout", "utilities", "electricity", "water", "house", "flat", "room", "makaan", "kiraya"],
+      "excerpt": "Requires valid statutory notice before terminating a lease and protects the lessee's peaceful possession during the subsistence of the tenancy upon payment of rent.",
+      "guidance": "A landlord cannot forcibly lock you out or cut water/electricity without due legal process. Document the premises, payments, and written handover."
+    },
+    {
+      "id": "mta-deposit",
+      "act": "Model Tenancy Act, 2021 / State Rent Control Acts",
+      "section": "Security Deposit & Eviction Due Process",
+      "title": "Return of Security Deposit & Prohibition on Unlawful Eviction",
+      "category": "landlord_tenant",
+      "keywords": ["landlord", "tenant", "security deposit", "refund", "eviction", "notice", "rent agreement", "flat", "owner", "vacate"],
+      "excerpt": "Requires landlords to refund the security deposit at the time of taking over vacant possession, subject only to arrears of rent or documented physical damage beyond normal wear and tear.",
+      "guidance": "Take timestamped handover photos, serve a written 15-day refund notice, and approach the State Rent Authority or Legal Services Authority if withheld."
+    },
+    {
+      "id": "wages-code",
+      "act": "Payment of Wages Act, 1936 / Code on Wages, 2019",
+      "section": "Sections 4–7 (Payment & Deductions)",
+      "title": "Timely Wage Payment & Protection Against Wage Theft",
+      "category": "wage_theft",
+      "keywords": ["salary", "wages", "wage theft", "unpaid", "employer", "boss", "pay", "deduction", "overtime", "dues", "settlement", "company", "kamai", "tankha"],
+      "excerpt": "Mandates timely payment of wages within statutory pay periods and prohibits arbitrary or unauthorized wage deductions or withholding of earned remuneration.",
+      "guidance": "Preserve payslips, attendance logs, offer letters, and bank statements. Issue a written demand and file a claim with the Regional Labour Commissioner (SAMADHAN portal)."
+    },
+    {
+      "id": "oshwc-safety",
+      "act": "Occupational Safety, Health and Working Conditions Code, 2020 / Factories Act, 1948",
+      "section": "Employer Duty of Care & Safe Workplace",
+      "title": "Workplace Safety Violations & Injury Remedies",
+      "category": "workplace_safety",
+      "keywords": ["workplace", "safety", "factory", "accident", "injury", "hazard", "unsafe", "helmet", "machine", "site", "construction", "osha", "labour", "compensation"],
+      "excerpt": "Requires every employer to maintain a workplace free from hazards likely to cause injury or occupational disease, provide protective equipment, and report serious workplace accidents.",
+      "guidance": "Seek immediate medical aid, document hazardous site conditions with photos/witnesses, notify the Factory/Labour Inspector, and claim statutory compensation under the Employees' Compensation Act."
+    },
+    {
+      "id": "posh-9-11",
+      "act": "Sexual Harassment of Women at Workplace (POSH) Act, 2013",
+      "section": "Sections 9 & 11",
+      "title": "Internal & Local Committee Workplace Complaint",
+      "category": "workplace_safety",
+      "keywords": ["harassment", "posh", "workplace", "manager", "colleague", "discrimination", "hostile", "complaint", "icc"],
+      "excerpt": "Entitles an aggrieved woman to file a written complaint within three months (extendable) before the Internal Committee or District Local Committee for time-bound inquiry and interim relief.",
+      "guidance": "Preserve messages/emails and submit a confidential written complaint to the organization's Internal Committee (IC) or via the SHe-Box portal."
+    },
+    {
+      "id": "cpa-2019",
+      "act": "Consumer Protection Act, 2019",
+      "section": "Section 2(9) & Section 35",
+      "title": "Consumer Rights & District Commission Complaint",
+      "category": "consumer",
+      "keywords": ["refund", "defective", "product", "consumer", "warranty", "service", "overcharge", "ecommerce", "delivery", "bill"],
+      "excerpt": "Protects consumers against unfair trade practices, defective goods, and deficient services, enabling online complaint filing before the District Consumer Disputes Redressal Commission.",
+      "guidance": "Keep invoices and support tickets, escalate to Helpline 1915 (consumerhelpline.gov.in), or file online on edaakhil.nic.in."
+    },
+    {
+      "id": "bsa-63",
+      "act": "Bharatiya Sakshya Adhiniyam (BSA), 2023",
+      "section": "Section 63",
+      "title": "Admissibility of Electronic Records",
+      "category": "evidence",
+      "keywords": ["evidence", "screenshot", "recording", "chat", "whatsapp", "email", "proof", "call log", "document"],
+      "excerpt": "Establishes conditions under which electronic records—such as messages, call logs, digital invoices, and audio/video files—are admissible as evidence in legal proceedings.",
+      "guidance": "Do not edit or crop original files; back up original metadata, headers, and device backups so Section 63 certification can be attached if needed."
+    },
+    {
+      "id": "bnss-173",
+      "act": "Bharatiya Nagarik Suraksha Sanhita (BNSS), 2023",
+      "section": "Section 173 (Zero FIR & e-FIR)",
+      "title": "Right to Register Zero FIR Regardless of Jurisdiction",
+      "category": "emergency_procedure",
+      "keywords": ["fir", "police", "station", "refuse", "jurisdiction", "complaint", "crime", "report", "emergency", "attack"],
+      "excerpt": "Allows information relating to a cognizable offence to be recorded at any police station irrespective of the area where the offence was committed (Zero FIR), including electronically.",
+      "guidance": "If a local police station cites jurisdiction, request registration of a Zero FIR under Section 173 BNSS or contact the Superintendent of Police / Dial 112."
+    },
+    {
+      "id": "nalsa-12",
+      "act": "Legal Services Authorities Act, 1987",
+      "section": "Section 12",
+      "title": "Entitlement to Free Legal Aid",
+      "category": "legal_aid",
+      "keywords": ["lawyer", "advocate", "cannot afford", "poor", "free legal", "legal aid", "nalsa", "court", "help"],
+      "excerpt": "Entitles women, children, SC/ST persons, industrial workmen, victims of trafficking or disaster, and persons below prescribed income limits to free legal services and representation.",
+      "guidance": "Call the NALSA helpline 15100 or visit your District Legal Services Authority (DLSA) / Taluk Legal Services Committee for free legal counsel."
+    }
+  ]
+}

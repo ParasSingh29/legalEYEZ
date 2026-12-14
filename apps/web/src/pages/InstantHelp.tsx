@@ -16,6 +16,9 @@ import EmergencyBanner from '@/components/EmergencyBanner';
 import VerticalTimeline from '@/components/VerticalTimeline';
 import { sanitizePIILocally } from '@/lib/pii';
 import { startWavRecording, WavRecorderSession } from '@/lib/audio';
+import { runLocalTriage } from '@/lib/localRag';
+
+const IS_STATIC_PAGES = import.meta.env.BASE_URL !== '/';
 
 interface Result {
   summary: string;
@@ -110,16 +113,26 @@ const InstantHelp = () => {
     setError('');
     try {
       const scrubbed = sanitizePIILocally(query);
-      const response = await axios.post('/api/v1/instant-help/analyze', {
-        query_text: scrubbed.sanitizedText,
-        language,
-        consent_hosted_llm: consentHostedLlm,
-        latitude: coords?.lat ?? null,
-        longitude: coords?.lon ?? null,
-      });
-      setResult(response.data);
+      if (IS_STATIC_PAGES) {
+        const localRes = await runLocalTriage(query, language, coords?.lat ?? null, coords?.lon ?? null);
+        setResult(localRes);
+        return;
+      }
+      try {
+        const response = await axios.post('/api/v1/instant-help/analyze', {
+          query_text: scrubbed.sanitizedText,
+          language,
+          consent_hosted_llm: consentHostedLlm,
+          latitude: coords?.lat ?? null,
+          longitude: coords?.lon ?? null,
+        });
+        setResult(response.data);
+      } catch {
+        const localRes = await runLocalTriage(query, language, coords?.lat ?? null, coords?.lon ?? null);
+        setResult(localRes);
+      }
     } catch (err) {
-      setError('Could not reach the emergency triage service. Ensure the API server is running on port 8000.');
+      setError('Could not complete emergency triage analysis. Please try again.');
       console.error(err);
     } finally {
       setLoading(false);
@@ -127,6 +140,10 @@ const InstantHelp = () => {
   };
 
   const submitAudioBlob = async (blob: Blob, filename: string) => {
+    if (IS_STATIC_PAGES) {
+      setError('Server-side Whisper audio transcription is unavailable on static GitHub Pages; please type your situation or use the Speak button for browser dictation.');
+      return;
+    }
     setLoading(true);
     setError('');
     try {
@@ -144,7 +161,7 @@ const InstantHelp = () => {
       setResult(response.data);
     } catch (err: any) {
       const detail = err?.response?.data?.detail;
-      setError(detail || 'Audio transcription failed. Make sure the recording contains clear speech in WAV or FLAC format.');
+      setError(detail || 'Audio transcription failed. Make sure the backend is running or type your situation below.');
       console.error(err);
     } finally {
       setLoading(false);
@@ -153,6 +170,28 @@ const InstantHelp = () => {
 
   const handleToggleMic = async () => {
     setError('');
+    if (IS_STATIC_PAGES) {
+      const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      if (!SpeechRec) {
+        setError('Browser speech recognition is unavailable here; please type your situation below.');
+        return;
+      }
+      const rec = new SpeechRec();
+      rec.lang = language === 'hi' ? 'hi-IN' : language === 'bn' ? 'bn-IN' : language === 'ta' ? 'ta-IN' : 'en-IN';
+      rec.interimResults = false;
+      setRecording(true);
+      rec.onresult = (evt: any) => {
+        const spoken = evt.results?.[0]?.[0]?.transcript || '';
+        setQuery((prev) => (prev ? `${prev} ${spoken}` : spoken));
+      };
+      rec.onerror = () => {
+        setError('Microphone capture failed or permission was denied. Please type your situation below.');
+        setRecording(false);
+      };
+      rec.onend = () => setRecording(false);
+      rec.start();
+      return;
+    }
     if (!recording) {
       try {
         recorderRef.current = await startWavRecording();

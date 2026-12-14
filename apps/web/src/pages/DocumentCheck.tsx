@@ -3,6 +3,9 @@ import axios from 'axios';
 import { Upload, AlertCircle, ShieldCheck, ArrowRight, Lock, AlertTriangle } from 'lucide-react';
 import RiskGauge from '@/components/RiskGauge';
 import LedgerTable, { ScoringVariables } from '@/components/LedgerTable';
+import { runLocalDocumentCheck } from '@/lib/localScoring';
+
+const IS_STATIC_PAGES = import.meta.env.BASE_URL !== '/';
 
 interface HighlightSpan {
   start: number;
@@ -58,15 +61,23 @@ const DocumentCheck = () => {
     setLoading(true);
     setError('');
     try {
-      const response = await axios.post('/api/v1/documents/check', {
-        document_text: text,
-        filename: 'manual_input.txt',
-        metadata: presetMeta,
-      });
-      setResult(response.data);
+      if (IS_STATIC_PAGES) {
+        setResult(runLocalDocumentCheck(text, 'manual_input.txt', presetMeta));
+        return;
+      }
+      try {
+        const response = await axios.post('/api/v1/documents/check', {
+          document_text: text,
+          filename: 'manual_input.txt',
+          metadata: presetMeta,
+        });
+        setResult(response.data);
+      } catch {
+        setResult(runLocalDocumentCheck(text, 'manual_input.txt', presetMeta));
+      }
     } catch (err: any) {
       const detail = err?.response?.data?.detail;
-      setError(detail || 'Failed to analyze document. Ensure the API server is running on port 8000.');
+      setError(detail || 'Failed to analyze document. Please try again.');
       console.error(err);
     } finally {
       setLoading(false);
@@ -77,20 +88,40 @@ const DocumentCheck = () => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    const lowerName = file.name.toLowerCase();
+    const isPlainTextOrEmail = lowerName.endsWith('.txt') || lowerName.endsWith('.eml');
+
     setLoading(true);
     setError('');
     try {
-      const formData = new FormData();
-      formData.append('file', file);
-      const response = await axios.post('/api/v1/documents/upload', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-      setText(response.data.extracted_text || '');
-      setResult(response.data);
-    } catch (err: any) {
-      const detail = err?.response?.data?.detail;
-      setError(detail || 'Could not process uploaded file. Supported: PNG, JPEG, PDF, EML, TXT (max 10 MB).');
-      console.error(err);
+      if (IS_STATIC_PAGES) {
+        if (!isPlainTextOrEmail) {
+          setError('Image OCR (PNG/JPEG) and PDF extraction require the Python backend; on static GitHub Pages please upload .eml/.txt or paste extracted text.');
+          return;
+        }
+        const content = await file.text();
+        setText(content);
+        setResult(runLocalDocumentCheck(content, file.name));
+        return;
+      }
+      try {
+        const formData = new FormData();
+        formData.append('file', file);
+        const response = await axios.post('/api/v1/documents/upload', formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
+        setText(response.data.extracted_text || '');
+        setResult(response.data);
+      } catch (err: any) {
+        if (isPlainTextOrEmail) {
+          const content = await file.text();
+          setText(content);
+          setResult(runLocalDocumentCheck(content, file.name));
+          return;
+        }
+        const detail = err?.response?.data?.detail;
+        setError(detail || 'Could not process uploaded file. Supported: PNG, JPEG, PDF, EML, TXT (max 10 MB).');
+      }
     } finally {
       setLoading(false);
     }
