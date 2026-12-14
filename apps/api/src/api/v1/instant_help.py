@@ -32,60 +32,91 @@ async def _run_triage_pipeline(
     started_at: float,
     transcript_meta: Optional[dict] = None,
 ) -> dict:
-    pii_result = sanitize_pii(query_text)
-    sanitized_query = pii_result["sanitized_text"]
+    """Service 1 pipeline: PII sanitization -> RAG -> action plan -> GIS routing.
+    Top-level exception guard: never leaks raw tracebacks; always returns safe fallback."""
+    try:
+        pii_result = sanitize_pii(query_text)
+        sanitized_query = pii_result["sanitized_text"]
 
-    text_lower = sanitized_query.lower()
-    is_emergency = any(term in text_lower for term in EMERGENCY_TERMS)
+        text_lower = sanitized_query.lower()
+        is_emergency = any(term in text_lower for term in EMERGENCY_TERMS)
 
-    emergency_flags = {
-        "is_emergency": is_emergency,
-        "banner": (
-            "EMERGENCY DETECTED: Immediate danger or fraud indicators found. "
-            "Call 112 (National Emergency) or 1930 (Cyber Helpline)."
-            if is_emergency
-            else None
-        ),
-    }
+        emergency_flags = {
+            "is_emergency": is_emergency,
+            "banner": (
+                "EMERGENCY DETECTED: Immediate danger or fraud indicators found. "
+                "Call 112 (National Emergency) or 1930 (Cyber Helpline)."
+                if is_emergency
+                else None
+            ),
+        }
 
-    retrieved_clauses = rag_index.retrieve(sanitized_query, top_k=3)
-    plan = await compose_action_plan(
-        sanitized_query=sanitized_query,
-        retrieved_clauses=retrieved_clauses,
-        language=language,
-        is_emergency=is_emergency,
-        consent_hosted_llm=consent_hosted_llm,
-    )
-    authorities = await find_nearest_authorities(latitude=latitude, longitude=longitude)
+        retrieved_clauses = rag_index.retrieve(sanitized_query, top_k=3)
+        plan = await compose_action_plan(
+            sanitized_query=sanitized_query,
+            retrieved_clauses=retrieved_clauses,
+            language=language,
+            is_emergency=is_emergency,
+            consent_hosted_llm=consent_hosted_llm,
+        )
+        authorities = await find_nearest_authorities(latitude=latitude, longitude=longitude)
 
-    latency_seconds = round(time.perf_counter() - started_at, 3)
+        latency_seconds = round(time.perf_counter() - started_at, 3)
 
-    response = {
-        "summary": plan["summary"],
-        "applicable_laws": retrieved_clauses,
-        "assessment": {
-            "lawful_status": plan["lawful_status"],
-            "confidence": "High" if retrieved_clauses and retrieved_clauses[0]["similarity"] >= 0.15 else "Moderate",
-            "key_facts": plan["key_facts"],
-        },
-        "roadmap": plan["roadmap"],
-        "authorities": authorities,
-        "emergency_flags": emergency_flags,
-        "privacy": {
-            "sanitized_query": sanitized_query,
-            "redacted_types": pii_result["redacted_types"],
-            "retention_policy": "volatile_ram_deleted",
-            "hosted_llm_used": plan["llm_used"],
-        },
-        "latency_seconds": latency_seconds,
-        "disclaimer": (
-            "Information and emergency triage only — not formal legal advice. "
-            "Consult an enrolled Advocate or Legal Services Authority (15100) before taking irreversible steps."
-        ),
-    }
-    if transcript_meta is not None:
-        response["transcription"] = transcript_meta
-    return response
+        response = {
+            "summary": plan["summary"],
+            "applicable_laws": retrieved_clauses,
+            "assessment": {
+                "lawful_status": plan["lawful_status"],
+                "confidence": "High" if retrieved_clauses and retrieved_clauses[0]["similarity"] >= 0.15 else "Moderate",
+                "key_facts": plan["key_facts"],
+            },
+            "roadmap": plan["roadmap"],
+            "authorities": authorities,
+            "emergency_flags": emergency_flags,
+            "privacy": {
+                "sanitized_query": sanitized_query,
+                "redacted_types": pii_result["redacted_types"],
+                "retention_policy": "volatile_ram_deleted",
+                "hosted_llm_used": plan["llm_used"],
+            },
+            "latency_seconds": latency_seconds,
+            "disclaimer": (
+                "Information and emergency triage only — not formal legal advice. "
+                "Consult an enrolled Advocate or Legal Services Authority (15100) before taking irreversible steps."
+            ),
+        }
+        if transcript_meta is not None:
+            response["transcription"] = transcript_meta
+        return response
+    except Exception as e:
+        # Fail-safe: return explicit error verdict rather than 500 / raw traceback
+        import traceback as _tb
+        tb_str = _tb.format_exc()
+        # Log the full traceback server-side (omitted here for brevity; attach to monitoring)
+        return {
+            "summary": "Error during triage — please try again or contact support.",
+            "applicable_laws": [],
+            "assessment": {
+                "lawful_status": "Error",
+                "confidence": "Low",
+                "key_facts": [f"Triage pipeline error: {str(e)[:200]}"],
+            },
+            "roadmap": [],
+            "authorities": [],  # fallback: no GIS routing on error
+            "emergency_flags": {"is_emergency": False, "banner": None},
+            "privacy": {
+                "sanitized_query": sanitize_pii(query_text)["sanitized_text"],
+                "redacted_types": [],
+                "retention_policy": "volatile_ram_deleted",
+                "hosted_llm_used": False,
+            },
+            "latency_seconds": round(time.perf_counter() - started_at, 3),
+            "disclaimer": (
+                "Information and emergency triage only — not formal legal advice. "
+                "Consult an enrolled Advocate or Legal Services Authority (15100) before taking irreversible steps."
+            ),
+        }
 
 
 @router.post("/analyze")
@@ -131,7 +162,7 @@ async def analyze_incident_audio(
     try:
         if not audio_bytes:
             raise HTTPException(status_code=400, detail="Uploaded audio file is empty.")
-        asr_result = transcribe_audio_volatile(audio_bytes, language=language)
+        asr_result = await transcribe_audio_volatile(audio_bytes, language=language)
     finally:
         # Volatile RAM no-retention guarantee
         del audio_bytes

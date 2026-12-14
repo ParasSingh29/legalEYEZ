@@ -18,9 +18,25 @@ PII_RULES: List[Tuple[str, re.Pattern[str], str]] = [
     (
         "name",
         re.compile(
-            r"\b(?i:my name is|i am|this is|mr\.?|mrs\.?|ms\.?)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})"
+            r"\b(?i:my name is|i am|this is|mera naam|main naam|main [a-zA-Z]+|mr\.?|mrs\.?|ms\.?)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})"
         ),
         "[REDACTED_NAME]",
+    ),
+    (
+        "case_ref",
+        re.compile(
+            r"\b(ref|reference|case|notice|memo|din|cnr|file)\s*(no\.?|number|id|:|#)\s*[:#\-]?\s*[a-z0-9\-/]{3,}\b",
+            re.IGNORECASE,
+        ),
+        "[REDACTED_CASE_REF]",
+    ),
+    (
+        "din_cin",
+        re.compile(
+            r"\b(din|cin)\s*[:#\-]?\s*[a-z0-9]{3,}\b",
+            re.IGNORECASE,
+        ),
+        "[REDACTED_DIN_CIN]",
     ),
 ]
 
@@ -30,6 +46,7 @@ def sanitize_pii(text: str) -> Dict[str, Any]:
     Section 3.3 PII sanitization filter:
     Strips names, telephone numbers, home addresses, emails, government IDs,
     and payment-card details in volatile memory before external LLM calls.
+    Also scrubs case references, DIN/CIN numbers, and Hinglish name patterns.
     """
     redacted_types: List[str] = []
     sanitized = text
@@ -43,6 +60,14 @@ def sanitize_pii(text: str) -> Dict[str, Any]:
                 return full.replace(name_part, replacement)
 
             sanitized = pattern.sub(_replace_name, sanitized)
+        elif pii_type == "case_ref":
+            if pattern.search(sanitized):
+                redacted_types.append("case_ref")
+                sanitized = pattern.sub(replacement, sanitized)
+        elif pii_type == "din_cin":
+            if pattern.search(sanitized):
+                redacted_types.append("din_cin")
+                sanitized = pattern.sub(replacement, sanitized)
         else:
             if pattern.search(sanitized):
                 redacted_types.append(pii_type)

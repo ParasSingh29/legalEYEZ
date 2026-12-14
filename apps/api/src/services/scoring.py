@@ -23,6 +23,17 @@ def clamp01(value: float) -> float:
     return max(0.0, min(1.0, float(value)))
 
 
+def _safe_float(value: Any, default: float = 0.0) -> float:
+    """Coerce to float safely; return default for None, NaN, or inf."""
+    try:
+        v = float(value)
+        if math.isnan(v) or math.isinf(v):
+            return default
+        return v
+    except (TypeError, ValueError):
+        return default
+
+
 def run_deterministic_prechecks(
     raw_bytes: Optional[bytes] = None,
     doc_text: str = "",
@@ -100,15 +111,16 @@ def compute_score_from_signals(
       Eq (12): P_int = (1 - R_int)^1.3 * exp(-1.2 * R_int)
     """
     precheck_reasons = precheck_reasons or []
-    s_dkim = clamp01(s_dkim)
-    s_dom = clamp01(s_dom)
-    s_seal = clamp01(s_seal) if seal_present else 0.0
-    brand_match = clamp01(brand_match) if seal_present else 1.0
-    d_val = clamp01(layout_discrepancy)
-    u_val = clamp01(urgency_score)
-    h_max_val = clamp01(h_max)
-    e_val = max(0.0, float(excess_hazard))
-    conf = clamp01(text_extraction_confidence)
+    # ---- Strict input guards (F6, F11) ----
+    s_dkim = _safe_float(s_dkim, 0.0)
+    s_dom = _safe_float(s_dom, 0.0)
+    s_seal = _safe_float(s_seal, 0.0) if seal_present else 0.0
+    brand_match = _safe_float(brand_match, 1.0) if seal_present else 1.0
+    d_val = _safe_float(layout_discrepancy, 0.0)
+    u_val = _safe_float(urgency_score, 0.0)
+    h_max_val = _safe_float(h_max, 0.0)
+    e_val = max(0.0, _safe_float(excess_hazard, 0.0))
+    conf = _safe_float(text_extraction_confidence, 1.0)
 
     if is_hard_block == 1:
         return {

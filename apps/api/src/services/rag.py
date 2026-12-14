@@ -151,6 +151,8 @@ async def compose_action_plan(
     Passes only anonymized query + retrieved statutory clauses to Google Gemini when
     user consent is granted and GEMINI_API_KEY is available (Section 3.3 & 3.4).
     Falls back cleanly to clause-grounded structured guidance otherwise.
+    Adds post-generation grounding verification: every cited section in the LLM response
+    must appear in the provided clauses_text; otherwise falls back to deterministic plan.
     """
     if consent_hosted_llm and settings.GEMINI_API_KEY and "your-" not in settings.GEMINI_API_KEY:
         clauses_text = "\n".join(
@@ -169,7 +171,8 @@ async def compose_action_plan(
             f"Retrieved Indian statutes:\n{clauses_text}"
         )
         api_key = settings.GEMINI_API_KEY.strip()
-        for model_name in ("gemini-flash-lite-latest", "gemini-3.1-flash-lite-preview"):
+        parsed = None
+        for model_name in ("gemini-3.8-flash", "gemini-flash-lite-latest", "gemini-3.1-flash-lite-preview"):
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
             try:
                 async with httpx.AsyncClient(timeout=6.0) as client:
@@ -188,18 +191,89 @@ async def compose_action_plan(
                         data = resp.json()
                         raw_text = data["candidates"][0]["content"]["parts"][0]["text"]
                         parsed = json.loads(raw_text)
-                        if isinstance(parsed, dict) and "roadmap" in parsed:
-                            return {
-                                "summary": str(parsed.get("summary", "")),
-                                "lawful_status": str(parsed.get("lawful_status", "")),
-                                "key_facts": list(parsed.get("key_facts", []))[:4],
-                                "roadmap": list(parsed.get("roadmap", []))[:4],
-                                "llm_used": True,
-                            }
+                        break  # exit retry loop on any response (success or malformed)
             except Exception:
                 continue
 
-    # Deterministic clause-grounded plan (no external call)
+        # ---- Post-generation grounding verification (F3, F9, F10) ----
+        if parsed is not None and isinstance(parsed, dict):
+            # Collect all section references cited in the LLM output
+            cited_sections: set[str] = set()
+            # From key_facts
+            for fact in parsed.get("key_facts", []):
+                cited_sections.add(str(fact).strip())
+            # From roadmap steps' action fields
+            for step in parsed.get("roadmap", []):
+                action = str(step.get("action", "")).strip()
+                # extract section references like "Section X" or "Section YYY"
+                import re as _re
+                found = _re.findall(r"[Ss]ection\s+\d+[A-Z]?", action)
+                cited_sections.update(found)
+            # Also do a substring check: verify each cited section appears in clauses_text
+            grounding_ok = all(
+                str(section).strip() in clauses_text for section in cited_sections
+            ) if cited_sections else True  # if nothing explicitly cited, treat as ok
+            if not grounding_ok:
+                # Grounding failed — fall back to deterministic plan
+                parsed = None
+            else:
+                # Grounding passed — use the parsed LLM output
+                pass
+
+        # If LLM failed, grounding failed, or grounding check failed → deterministic fallback
+        if parsed is None or not isinstance(parsed, dict):
+            # Deterministic clause-grounded plan (no external call)
+            primary = retrieved_clauses[0] if retrieved_clauses else None
+            summary = (
+                f"Triage summary ({language.upper()}): Potential issue involving {primary['title']} ({primary['act']})."
+                if primary
+                else f"Triage summary ({language.upper()}): {sanitized_query[:140]}"
+            )
+            lawful_status = (
+                primary["guidance"]
+                if primary
+                else "Document the timeline, preserve original evidence, and seek qualified legal aid."
+            )
+
+            roadmap = [
+                {
+                    "step": 1,
+                    "timing": "Now",
+                    "action": primary["guidance"] if primary else "Ensure immediate safety and preserve all original messages, receipts, and records.",
+                    "urgency": "High",
+                },
+                {
+                    "step": 2,
+                    "timing": "Within 24 Hours",
+                    "action": "Preserve unedited electronic records (Section 63 BSA 2023) and file a formal written report on the relevant official portal or Zero FIR (Section 173 BNSS).",
+                    "urgency": "High" if is_emergency else "Medium",
+                },
+                {
+                    "step": 3,
+                    "timing": "Next Steps",
+                    "action": "Contact the nearest Legal Services Authority (NALSA Helpline 15100) or qualified advocate for formal recourse.",
+                    "urgency": "Medium",
+                },
+            ]
+
+            return {
+                "summary": summary,
+                "lawful_status": lawful_status,
+                "key_facts": [c["section"] + " (" + c["act"] + ")" for c in retrieved_clauses[:3]],
+                "roadmap": roadmap,
+                "llm_used": False,
+            }
+
+        # Grounding passed — return LLM-generated plan
+        return {
+            "summary": str(parsed.get("summary", "")),
+            "lawful_status": str(parsed.get("lawful_status", "")),
+            "key_facts": list(parsed.get("key_facts", []))[:4],
+            "roadmap": list(parsed.get("roadmap", []))[:4],
+            "llm_used": True,
+        }
+
+    # Deterministic clause-grounded plan (no external call / no consent)
     primary = retrieved_clauses[0] if retrieved_clauses else None
     summary = (
         f"Triage summary ({language.upper()}): Potential issue involving {primary['title']} ({primary['act']})."

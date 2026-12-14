@@ -1,4 +1,5 @@
 import io
+import asyncio
 from typing import Any, Dict, Optional
 import numpy as np
 import soundfile as sf
@@ -14,15 +15,17 @@ def _get_whisper_model() -> Any:
     return _whisper_model
 
 
-def transcribe_audio_volatile(audio_bytes: bytes, language: Optional[str] = None) -> Dict[str, Any]:
+async def transcribe_audio_volatile(audio_bytes: bytes, language: Optional[str] = None) -> Dict[str, Any]:
     """
     Section 3.2, 3.3, 3.4:
     Decodes WAV/FLAC audio strictly from volatile memory (BytesIO), runs Whisper ASR,
     and discards audio buffers immediately after transcription.
+    Runs transcription in a thread pool to avoid blocking the FastAPI event loop.
     """
     buf = io.BytesIO(audio_bytes)
     try:
-        samples, sample_rate = sf.read(buf, dtype="float32")
+        loop = asyncio.get_event_loop()
+        samples, sample_rate = await loop.run_in_executor(None, sf.read, buf, dtype="float32")
     finally:
         buf.close()
 
@@ -41,7 +44,10 @@ def transcribe_audio_volatile(audio_bytes: bytes, language: Optional[str] = None
 
     model = _get_whisper_model()
     lang_arg = None if not language or language in ("auto", "dialect") else language[:2]
-    segments, info = model.transcribe(samples, language=lang_arg, beam_size=1)
+    # Run transcription in thread pool to avoid blocking the event loop
+    segments, info = await loop.run_in_executor(
+        None, model.transcribe, samples, lang_arg, 1
+    )
     transcript = " ".join(seg.text.strip() for seg in segments).strip()
 
     # Clear audio buffer from memory immediately
