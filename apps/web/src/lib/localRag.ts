@@ -1,5 +1,20 @@
+import type { FeatureExtractionPipeline, Tensor } from '@xenova/transformers';
 import corpusData from '@/data/indian_statutes.json';
 import { sanitizePIILocally } from '@/lib/pii';
+
+/**
+ * Keywords that indicate an immediate physical-safety or fraud/cybercrisis
+ * situation, triggering the emergency banner and raised urgency.
+ */
+const EMERGENCY_TERMS: string[] = [
+  '112', '911', '1930',
+  'attack', 'assault', 'violence', 'beaten', 'bleeding', 'accident',
+  'threat', 'threaten', 'threatened', 'threats',
+  'emergency', 'kidnap', 'kidnapped', 'abduction', 'abducted',
+  'injury', 'hurt', 'injured',
+  'fraud', 'scam', 'cheat', 'cheating', 'cyber', 'phishing', 'extortion',
+  'stalking', 'harassment', 'domestic violence', 'physical safety',
+];
 
 const DIALECT_SYNONYMS: Record<string, string> = {
   kiraya: 'rent landlord tenant',
@@ -25,20 +40,27 @@ const DIALECT_SYNONYMS: Record<string, string> = {
  * Embed a text string using Xenova all-MiniLM-L6-v2 model.
  * Returns a float32 array embedding vector.
  */
-async function embedText(text: string): Promise<float32array> {
-  // Use the Xenova Transformers model for semantic embeddings
-  const { embed } = await import('@xenova/transformers');
+let extractor: FeatureExtractionPipeline | null = null;
 
-  // Encode the text - model returns tensor, we convert to array
-  const result = await embed(text, {
-    pooler: true,
-    normalize: true  // L2 normalization for cosine similarity
+async function getExtractor() {
+  if (extractor) return extractor;
+  const { pipeline } = await import('@xenova/transformers');
+  extractor = await pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2');
+  return extractor;
+}
+
+async function embedText(text: string): Promise<Float32Array> {
+  // Use the Xenova Transformers model for semantic embeddings
+  const model = await getExtractor();
+
+  // Encode the text - v2 feature-extraction returns a Tensor
+  const result: Tensor = await model(text, {
+    pooling: 'mean',
+    normalize: true, // L2 normalization for cosine similarity
   });
 
-  // @xenova/transformers returns a TensorFlow/TensorFlow.js tensor
-  // Convert to Float32Array
-  const array = result.data as Float32Array;
-  return array;
+  // @xenova/transformers v2 tensor.data is a Float32Array
+  return result.data as Float32Array;
 }
 
 /**
