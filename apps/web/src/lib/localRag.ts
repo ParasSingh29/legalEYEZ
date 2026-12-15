@@ -190,7 +190,7 @@ export async function runLocalTriage(
       llmPlan = outcome.plan;
     } else if (outcome.reason === 'no_key') {
       throw new TriageServiceError(
-        'AI service not available: no Gemini API key set. Paste a key to enable AI answers, or switch to rule-based mode.'
+        'AI service not available: no API keys are configured (all backup keys unavailable). Add a Gemini key in the key field below, or retry shortly.'
       );
     } else {
       throw new TriageServiceError(

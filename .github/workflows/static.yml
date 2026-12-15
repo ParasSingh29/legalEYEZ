@@ -38,6 +38,12 @@ jobs:
         working-directory: apps/web
 
       - name: Build for GitHub Pages (base=/legalEYEZ/)
+        env:
+          # Backup Gemini keys, kept as repo secrets (never in git source).
+          # Vite inlines these into the public bundle — keep their quotas low.
+          VITE_GEMINI_KEY_1: ${{ secrets.VITE_GEMINI_KEY_1 }}
+          VITE_GEMINI_KEY_2: ${{ secrets.VITE_GEMINI_KEY_2 }}
+          VITE_GEMINI_KEY_3: ${{ secrets.VITE_GEMINI_KEY_3 }}
         run: npm run build:pages
         working-directory: apps/web
 

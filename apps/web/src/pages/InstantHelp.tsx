@@ -353,8 +353,8 @@ const InstantHelp = () => {
                 <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
                   <Lock className="w-3.5 h-3.5 text-accent shrink-0" />
                   <span>
-                    On GitHub Pages, Gemini runs in this browser with <strong>your own API key</strong>.
-                    It is stored only in this browser (localStorage) and never sent to any server.
+                    On GitHub Pages, Gemini runs in this browser. Built-in backup keys are used automatically —
+                    optionally paste your own key (stored only in this browser, never sent to any server) to take priority.
                   </span>
                 </div>
                 <input
@@ -370,7 +370,9 @@ const InstantHelp = () => {
                 />
                 <div className="flex items-center justify-between text-[10px] text-muted-foreground">
                   <span>
-                    {geminiKey ? 'AI generation enabled' : 'No key — rule-based fallback will be used'}
+                    {geminiKey
+                      ? 'Own key set — it will take priority'
+                      : 'Using built-in backup keys (no own key set)'}
                   </span>
                   {geminiKey && (
                     <button

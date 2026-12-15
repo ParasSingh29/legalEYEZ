@@ -2,8 +2,14 @@
  * Client-side Gemini action-plan generation for static (GitHub Pages) deployments.
  *
  * In static mode there is no backend, so the PII-scrubbed query plus the
- * on-device-retrieved statutes are sent directly to Google Gemini using a
- * user-supplied API key that is stored only in this browser (localStorage).
+ * on-device-retrieved statutes are sent directly to Google Gemini.
+ *
+ * Key sources, in order:
+ * 1. A visitor-supplied key (localStorage) — highest priority, if set.
+ * 2. A built-in backup key pool (BUILTIN_KEY_POOL), populated at CI build
+ *    time from GitHub repository secrets VITE_GEMINI_KEY_1/2/3. Keys are
+ *    rotated across model attempts so one rate-limited/overloaded key
+ *    does not block the request.
  *
  * Mirrors the backend pipeline (apps/api/src/services/rag.py, compose_action_plan):
  * same prompt shape, same JSON contract, and the same post-generation grounding
@@ -13,9 +19,9 @@
  * Privacy model:
  * - Only PII-scrubbed text is sent (scrubbing happens on-device in pii.ts).
  * - The call is consent-gated by the UI.
- * - No key is committed to the repo; keys live per-browser in localStorage.
- *   A build-time VITE_GEMINI_API_KEY is honoured if set, but it becomes part of
- *   the public JS bundle — restrict such a key via Google Cloud quotas.
+ * - Keys embedded in the bundle are readable by visitors: restrict each key
+ *   via Google Cloud / AI Studio quota and usage limits so they cannot be
+ *   abused or billed at scale. Rotate the pool when limits are approached.
  */
 
 const GEMINI_MODELS = [
@@ -27,12 +33,43 @@ const GEMINI_MODELS = [
 const STORAGE_KEY = 'legaleyze_gemini_key';
 const REQUEST_TIMEOUT_MS = 15_000;
 
+/**
+ * Built-in backup key pool, injected at CI build time from GitHub
+ * repository secrets (VITE_GEMINI_KEY_1/2/3 in .github/workflows/static.yml).
+ * A visitor-supplied key (localStorage) always takes priority; these are
+ * used when the visitor has set none, and are rotated across model attempts
+ * so a rate-limited key/model combination does not block the whole request.
+ *
+ * NOTE: Vite inlines VITE_* values into the public JS bundle, so any key
+ * used this way is extractable by visitors. Keep the keys' request quotas
+ * low (per-key/day limits in AI Studio / Google Cloud) so they cannot be
+ * billed or abused at scale.
+ */
+const BUILTIN_KEY_POOL: string[] = [
+  import.meta.env.VITE_GEMINI_KEY_1,
+  import.meta.env.VITE_GEMINI_KEY_2,
+  import.meta.env.VITE_GEMINI_KEY_3,
+]
+  .filter((k): k is string => typeof k === 'string' && k.trim().length >= 10)
+  .map((k) => k.trim());
+
 export function getStoredApiKey(): string {
   try {
     return localStorage.getItem(STORAGE_KEY) ?? '';
   } catch {
     return '';
   }
+}
+
+/**
+ * Resolve the effective key pool: the visitor's own localStorage key first
+ * (highest priority), then the built-in backup pool injected at build time
+ * (VITE_GEMINI_KEY_1/2/3). Deduplicated, non-empty only.
+ */
+export function getKeyPool(): string[] {
+  const keys = new Set<string>([getStoredApiKey(), ...BUILTIN_KEY_POOL]);
+  keys.delete('');
+  return [...keys];
 }
 
 export function setStoredApiKey(key: string): void {
@@ -46,14 +83,6 @@ export function setStoredApiKey(key: string): void {
   } catch {
     /* private browsing mode — key simply won't persist */
   }
-}
-
-/**
- * Resolve the effective API key: localStorage first, then build-time env.
- * Note: any key returned here will be visible to the user's browser.
- */
-export function getGeminiApiKey(): string {
-  return getStoredApiKey() || ((import.meta.env.VITE_GEMINI_API_KEY as string | undefined) ?? '');
 }
 
 export interface RetrievedStatute {
@@ -172,63 +201,92 @@ function normalizeAndGround(
 }
 
 /**
- * Generate an AI action plan via Gemini.
+ * Generate an AI action plan via Gemini, rotating a pool of keys.
  *
- * - no key available            → { plan: null, reason: 'no_key' }
- * - key present, all attempts
- *   failed or grounding rejected → { plan: null, reason: 'rejected' }
- * - success                     → { plan: LlmActionPlan }
+ * Attempts run model-first with key rotation: each model is tried with
+ * every key in the pool before moving to the next model, so a rate-limited
+ * key or an overloaded model (503 "high demand") is skipped in favour of
+ * the next key/model combination. Total attempts are capped so a fully
+ * degraded service fails fast rather than hammering the API.
+ *
+ * Outcomes:
+ * - no keys available at all            → { plan: null, reason: 'no_key' }
+ * - all attempts failed / grounding
+ *   rejected                            → { plan: null, reason: 'rejected' }
+ * - success                             → { plan: LlmActionPlan }
  *
  * Callers that *requested* AI (consent on) must surface a service error when
  * plan is null — never silently substitute the scripted fallback.
  */
 export async function generateActionPlan(opts: GenerateOptions): Promise<LlmOutcome> {
-  const key = getGeminiApiKey();
-  if (!key || key.length < 10) return { plan: null, reason: 'no_key' };
+  const pool = getKeyPool();
+  if (pool.length === 0) return { plan: null, reason: 'no_key' };
 
   const clausesText = buildClausesText(opts.retrieved);
   const prompt = buildPrompt(opts, clausesText);
 
-  for (const model of GEMINI_MODELS) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const MAX_ATTEMPTS = 6;
+  let attempts = 0;
 
-    let parsed: unknown = null;
-    try {
-      const resp = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.2,
-            thinkingConfig: { thinkingBudget: 0 },
-          },
-        }),
-        signal: controller.signal,
-      });
-      if (resp.ok) {
-        const data = await resp.json();
-        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (typeof text === 'string') {
-          try {
-            parsed = JSON.parse(text);
-          } catch {
-            parsed = null;
-          }
-        }
-      }
-    } catch {
-      /* network/timeout/CORS — try the next model */
-    } finally {
-      clearTimeout(timer);
+  outer: for (const model of GEMINI_MODELS) {
+    for (const key of pool) {
+      if (attempts >= MAX_ATTEMPTS) break outer;
+      attempts += 1;
+
+      const plan = await tryModelCall(model, key, prompt, clausesText);
+      if (plan) return { plan };
     }
-
-    const plan = parsed !== null ? normalizeAndGround(parsed, clausesText) : null;
-    if (plan) return { plan };
   }
 
   return { plan: null, reason: 'rejected' };
+}
+
+/**
+ * One model + one key attempt. Returns the grounded plan, or null when the
+ * call fails (network/timeout/CORS/quota/503/4xx) or grounding rejects it.
+ */
+async function tryModelCall(
+  model: string,
+  key: string,
+  prompt: string,
+  clausesText: string
+): Promise<LlmActionPlan | null> {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+  let parsed: unknown = null;
+  try {
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          temperature: 0.2,
+          thinkingConfig: { thinkingBudget: 0 },
+        },
+      }),
+      signal: controller.signal,
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (typeof text === 'string') {
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          parsed = null;
+        }
+      }
+    }
+    // Non-200 (4xx auth/quota, 503 high demand) → fall through to next key/model.
+  } catch {
+    /* network/timeout/CORS — try the next key/model */
+  } finally {
+    clearTimeout(timer);
+  }
+
+  return parsed !== null ? normalizeAndGround(parsed, clausesText) : null;
 }
