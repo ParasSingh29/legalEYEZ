@@ -17,6 +17,7 @@ import VerticalTimeline from '@/components/VerticalTimeline';
 import { sanitizePIILocally } from '@/lib/pii';
 import { startWavRecording, WavRecorderSession } from '@/lib/audio';
 import { runLocalTriage } from '@/lib/localRag';
+import { getStoredApiKey, setStoredApiKey } from '@/lib/llm';
 
 const IS_STATIC_PAGES = import.meta.env.BASE_URL !== '/';
 
@@ -78,6 +79,7 @@ const InstantHelp = () => {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState('');
+  const [geminiKey, setGeminiKey] = useState<string>(() => getStoredApiKey());
 
   const recorderRef = useRef<WavRecorderSession | null>(null);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
@@ -114,7 +116,7 @@ const InstantHelp = () => {
     try {
       const scrubbed = sanitizePIILocally(query);
       if (IS_STATIC_PAGES) {
-        const localRes = await runLocalTriage(query, language, coords?.lat ?? null, coords?.lon ?? null);
+        const localRes = await runLocalTriage(query, language, coords?.lat ?? null, coords?.lon ?? null, consentHostedLlm);
         setResult(localRes);
         return;
       }
@@ -128,7 +130,7 @@ const InstantHelp = () => {
         });
         setResult(response.data);
       } catch {
-        const localRes = await runLocalTriage(query, language, coords?.lat ?? null, coords?.lon ?? null);
+        const localRes = await runLocalTriage(query, language, coords?.lat ?? null, coords?.lon ?? null, consentHostedLlm);
         setResult(localRes);
       }
     } catch (err) {
@@ -339,6 +341,46 @@ const InstantHelp = () => {
                 Consent to send locally anonymized text to Gemini after RAG retrieval (deleted from volatile RAM immediately). Uncheck for 100% local clause mode.
               </span>
             </label>
+
+            {IS_STATIC_PAGES && (
+              <div className="flex flex-col gap-2 pt-1 border-t border-muted/60">
+                <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                  <Lock className="w-3.5 h-3.5 text-accent shrink-0" />
+                  <span>
+                    On GitHub Pages, Gemini runs in this browser with <strong>your own API key</strong>.
+                    It is stored only in this browser (localStorage) and never sent to any server.
+                  </span>
+                </div>
+                <input
+                  type="password"
+                  value={geminiKey}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setGeminiKey(v);
+                    setStoredApiKey(v);
+                  }}
+                  placeholder="Paste Gemini API key (optional — leave blank for rule-based mode)"
+                  className="w-full min-h-[38px] px-3 rounded-xl bg-muted/40 border border-muted text-xs text-primary outline-none focus:ring-2 focus:ring-accent/40 placeholder:text-muted-foreground/60"
+                />
+                <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+                  <span>
+                    {geminiKey ? 'AI generation enabled' : 'No key — rule-based fallback will be used'}
+                  </span>
+                  {geminiKey && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGeminiKey('');
+                        setStoredApiKey('');
+                      }}
+                      className="text-risk-fraud font-semibold hover:underline"
+                    >
+                      Remove key
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {error && (
@@ -385,9 +427,20 @@ const InstantHelp = () => {
           <div className="bg-white p-5 border border-muted rounded-3xl shadow-sm flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-serif text-lg font-semibold text-primary">Triage Assessment</h3>
-              <span className="px-2.5 py-0.5 bg-risk-safe/10 text-risk-safe rounded-full text-[10px] font-bold uppercase tracking-wider">
-                {result.assessment.confidence}
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                    result.privacy?.hosted_llm_used
+                      ? 'bg-accent/15 text-accent'
+                      : 'bg-muted text-muted-foreground'
+                  }`}
+                >
+                  {result.privacy?.hosted_llm_used ? 'AI-generated' : 'Rule-based'}
+                </span>
+                <span className="px-2.5 py-0.5 bg-risk-safe/10 text-risk-safe rounded-full text-[10px] font-bold uppercase tracking-wider">
+                  {result.assessment.confidence}
+                </span>
+              </div>
             </div>
             <p className="text-sm text-primary/85 leading-relaxed italic border-l-2 border-muted pl-3">
               "{result.summary}"

@@ -1,4 +1,5 @@
 import type { FeatureExtractionPipeline, Tensor } from '@xenova/transformers';
+import { generateActionPlan } from '@/lib/llm';
 import corpusData from '@/data/indian_statutes.json';
 import { sanitizePIILocally } from '@/lib/pii';
 
@@ -123,7 +124,8 @@ export async function runLocalTriage(
   queryText: string,
   language: string,
   latitude: number | null,
-  longitude: number | null
+  longitude: number | null,
+  consentHostedLlm: boolean = true
 ) {
   const started = performance.now();
   const pii = sanitizePIILocally(queryText);
@@ -152,19 +154,33 @@ export async function runLocalTriage(
   // Sort by similarity descending
   similarities.sort((a, b) => b.similarity - a.similarity);
 
-  // Apply confidence score gate: if top similarity < 0.35, trigger clarification
+  // Apply confidence score gate: if top similarity < 0.35, flag low confidence
   const topSimilarity = similarities[0]?.similarity ?? 0;
   const confidenceGateTriggered = topSimilarity < 0.35;
 
-  let ranked = similarities.slice(0, 3);
-
-  // If confidence gate triggered, we still return top results but mark for clarification
-  if (confidenceGateTriggered) {
-    // Still return the top 3 for display, but note the low confidence
-    ranked = similarities.slice(0, 3);
-  }
-
+  const ranked = similarities.slice(0, 3);
   const primary = ranked[0]?.statute;
+
+  // AI-generated narrative (Gemini, visitor's key, consent-gated).
+  // On-device retrieval above provides the grounding: the model may only cite
+  // the retrieved statutes, and any cited section is re-checked against them
+  // (see llm.ts). Falls back to the rule-based plan when no key is stored,
+  // consent is off, or the model/grounding check fails.
+  const llmPlan = consentHostedLlm
+    ? await generateActionPlan({
+        sanitizedQuery: sanitized,
+        language,
+        isEmergency,
+        retrieved: ranked.map((r) => ({
+          act: r.statute.act,
+          section: r.statute.section,
+          title: r.statute.title,
+          excerpt: r.statute.excerpt,
+          guidance: r.statute.guidance,
+        })),
+      })
+    : null;
+  const llmUsed = llmPlan !== null;
 
   let authorities = [
     {
@@ -230,43 +246,50 @@ export async function runLocalTriage(
 
   const latency = Math.round(((performance.now() - started) / 1000) * 1000) / 1000;
 
+  // Fallback (rule-based) narrative — used when the AI plan is unavailable.
+  const fallbackSummary = primary
+    ? `Triage summary (${language.toUpperCase()}): Potential issue involving ${primary.title} (${primary.act}).`
+    : `Triage summary (${language.toUpperCase()}): ${sanitized.slice(0, 120)}`;
+  const fallbackStatus =
+    primary?.guidance ?? 'Document the timeline, preserve original evidence, and seek qualified legal aid.';
+
   return {
-    summary: primary
-      ? `Triage summary (${language.toUpperCase()}): Potential issue involving ${primary.title} (${primary.act}).`
-      : `Triage summary (${language.toUpperCase()}): ${sanitized.slice(0, 120)}`,
+    summary: llmPlan ? llmPlan.summary : fallbackSummary,
     applicable_laws: ranked.map((r) => ({
       ...r.statute,
       similarity: Number(r.similarity.toFixed(4)),
     })),
     assessment: {
-      lawful_status: primary
-        ? primary.guidance
-        : 'Document the timeline, preserve original evidence, and seek qualified legal aid.',
-      confidence: confidenceGateTriggered
-        ? 'Low - Query clarification needed'
-        : (primary && primary.similarity >= 0.15 ? 'High' : 'Moderate'),
-      key_facts: ranked.map((r) => `${r.statute.section} (${r.statute.act})`),
+      lawful_status: llmPlan ? llmPlan.lawful_status : fallbackStatus,
+      confidence: llmUsed
+        ? (confidenceGateTriggered ? 'AI (low retrieval confidence)' : 'AI (high retrieval confidence)')
+        : confidenceGateTriggered
+          ? 'Rule-based (low retrieval confidence)'
+          : 'Rule-based',
+      key_facts: llmPlan ? llmPlan.key_facts : ranked.map((r) => `${r.statute.section} (${r.statute.act})`),
     },
-    roadmap: [
-      {
-        step: 1,
-        timing: 'Now',
-        action: primary ? primary.guidance : 'Ensure immediate safety and preserve all original records.',
-        urgency: 'High',
-      },
-      {
-        step: 2,
-        timing: 'Within 24 Hours',
-        action: 'Preserve unedited digital evidence (Section 63 BSA 2023) and file a formal report or Zero FIR (Section 173 BNSS).',
-        urgency: isEmergency ? 'High' : 'Medium',
-      },
-      {
-        step: 3,
-        timing: 'Next Steps',
-        action: 'Contact the nearest Legal Services Authority (NALSA Helpline 15100) or qualified advocate.',
-        urgency: 'Medium',
-      },
-    ],
+    roadmap: llmPlan
+      ? llmPlan.roadmap
+      : [
+          {
+            step: 1,
+            timing: 'Now',
+            action: primary ? primary.guidance : 'Ensure immediate safety and preserve all original records.',
+            urgency: 'High',
+          },
+          {
+            step: 2,
+            timing: 'Within 24 Hours',
+            action: 'Preserve unedited digital evidence (Section 63 BSA 2023) and file a formal report or Zero FIR (Section 173 BNSS).',
+            urgency: isEmergency ? 'High' : 'Medium',
+          },
+          {
+            step: 3,
+            timing: 'Next Steps',
+            action: 'Contact the nearest Legal Services Authority (NALSA Helpline 15100) or qualified advocate.',
+            urgency: 'Medium',
+          },
+        ],
     authorities,
     emergency_flags: {
       is_emergency: isEmergency,
@@ -278,7 +301,7 @@ export async function runLocalTriage(
       sanitized_query: sanitized,
       redacted_types: pii.redactedTypes,
       retention_policy: 'volatile_ram_deleted', // Embeddings computed in-memory only, never persisted
-      hosted_llm_used: false,
+      hosted_llm_used: llmUsed,
     },
     latency_seconds: latency,
     confidence_score: topSimilarity, // Exposed for UI confidence display
