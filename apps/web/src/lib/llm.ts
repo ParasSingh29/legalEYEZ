@@ -178,18 +178,29 @@ function normalizeAndGround(
     : [];
   if (roadmap.length === 0) return null;
 
-  // Grounding: every cited section reference must exist in the retrieved clauses.
-  const cited: string[] = [];
-  for (const fact of keyFacts) {
-    const trimmed = fact.trim();
-    if (trimmed) cited.push(trimmed);
-  }
-  for (const s of roadmap) {
-    const matches = s.action.match(/[Ss]ection\s+\d+[A-Z]?/g);
-    if (matches) cited.push(...matches);
-  }
+  // Grounding: any section reference the model cites must correspond to a
+  // section code present in the retrieved clauses. We check the section
+  // *code* (digits + optional letter), not the verbatim string, because
+  // the corpus uses irregular labels ("Sections 66C & 66D",
+  // "Section 115 & Section 351") and models rephrase ("Section 66C").
+  const SECTION_REF_RE = /[Ss]ections?\s+(\d+[A-Z]?)/g;
+  const citedCodes: string[] = [];
+  const collectCodes = (text: string) => {
+    for (const m of text.matchAll(SECTION_REF_RE)) {
+      citedCodes.push(m[1]);
+    }
+  };
+  for (const fact of keyFacts) collectCodes(fact);
+  for (const s of roadmap) collectCodes(s.action);
+
   const groundingOk =
-    cited.length === 0 || cited.every((c) => clausesText.includes(c));
+    citedCodes.length === 0 ||
+    citedCodes.every((code) => {
+      const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      // Require the code with digit boundaries so e.g. "63" does not
+      // accidentally satisfy a citation of "Section 635".
+      return new RegExp(`(?<!\\d)${escaped}(?!\\d)`).test(clausesText);
+    });
   if (!groundingOk) return null;
 
   return {
