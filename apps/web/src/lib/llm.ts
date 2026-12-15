@@ -225,16 +225,22 @@ export async function generateActionPlan(opts: GenerateOptions): Promise<LlmOutc
   const clausesText = buildClausesText(opts.retrieved);
   const prompt = buildPrompt(opts, clausesText);
 
-  const MAX_ATTEMPTS = 6;
+  const MAX_ATTEMPTS = 9;
   let attempts = 0;
 
   outer: for (const model of GEMINI_MODELS) {
+    let modelUnusable = false;
     for (const key of pool) {
       if (attempts >= MAX_ATTEMPTS) break outer;
       attempts += 1;
 
-      const plan = await tryModelCall(model, key, prompt, clausesText);
-      if (plan) return { plan };
+      // A 4xx means this model+key combo can never succeed for this request
+      // (bad model alias, missing access): skip the remaining keys for this
+      // model so the attempt budget reaches the next model.
+      if (modelUnusable) break;
+      const result = await tryModelCall(model, key, prompt, clausesText);
+      if (result.plan) return { plan: result.plan };
+      if (result.unusable) modelUnusable = true;
     }
   }
 
@@ -242,20 +248,24 @@ export async function generateActionPlan(opts: GenerateOptions): Promise<LlmOutc
 }
 
 /**
- * One model + one key attempt. Returns the grounded plan, or null when the
- * call fails (network/timeout/CORS/quota/503/4xx) or grounding rejects it.
+ * One model + one key attempt.
+ * - plan: the grounded plan on success
+ * - unusable: true when the HTTP 4xx makes this model permanently unusable
+ *   for this request (skip remaining keys for the model); false for
+ *   retryable 5xx/429/network failures (try the next key).
  */
 async function tryModelCall(
   model: string,
   key: string,
   prompt: string,
   clausesText: string
-): Promise<LlmActionPlan | null> {
+): Promise<{ plan: LlmActionPlan | null; unusable: boolean }> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   let parsed: unknown = null;
+  let unusable = false;
   try {
     const resp = await fetch(url, {
       method: 'POST',
@@ -280,13 +290,18 @@ async function tryModelCall(
           parsed = null;
         }
       }
+    } else if (resp.status >= 400 && resp.status < 500) {
+      // 4xx (bad model alias / no access / malformed request) won't succeed
+      // on retry with a different key — mark the model unusable.
+      unusable = resp.status !== 429; // 429 is throttling: retryable with next key
     }
-    // Non-200 (4xx auth/quota, 503 high demand) → fall through to next key/model.
+    // 5xx (503 high demand / 500) → retryable, fall through to next key/model.
   } catch {
     /* network/timeout/CORS — try the next key/model */
   } finally {
     clearTimeout(timer);
   }
 
-  return parsed !== null ? normalizeAndGround(parsed, clausesText) : null;
+  const plan = parsed !== null ? normalizeAndGround(parsed, clausesText) : null;
+  return { plan, unusable: unusable && plan === null };
 }
