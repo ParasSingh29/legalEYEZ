@@ -71,6 +71,26 @@ export interface LlmActionPlan {
   roadmap: Array<{ step: number; timing: string; action: string; urgency: string }>;
 }
 
+/**
+ * Distinguishes "no key configured" from "key present but every model
+ * attempt failed" so the UI can show the right error message.
+ */
+export type LlmOutcome =
+  | { plan: LlmActionPlan }
+  | { plan: null; reason: 'no_key' | 'rejected' };
+
+/**
+ * Thrown by the triage pipeline when the AI service was requested
+ * (consent on) but is unavailable — so the UI surfaces an error instead of
+ * silently substituting the scripted rule-based plan.
+ */
+export class TriageServiceError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TriageServiceError';
+  }
+}
+
 export interface GenerateOptions {
   sanitizedQuery: string;
   language: string;
@@ -152,13 +172,19 @@ function normalizeAndGround(
 }
 
 /**
- * Generate an AI action plan via Gemini. Returns null when no key is
- * available, or every model attempt fails or fails grounding — callers must
- * fall back to the deterministic rule-based plan.
+ * Generate an AI action plan via Gemini.
+ *
+ * - no key available            → { plan: null, reason: 'no_key' }
+ * - key present, all attempts
+ *   failed or grounding rejected → { plan: null, reason: 'rejected' }
+ * - success                     → { plan: LlmActionPlan }
+ *
+ * Callers that *requested* AI (consent on) must surface a service error when
+ * plan is null — never silently substitute the scripted fallback.
  */
-export async function generateActionPlan(opts: GenerateOptions): Promise<LlmActionPlan | null> {
+export async function generateActionPlan(opts: GenerateOptions): Promise<LlmOutcome> {
   const key = getGeminiApiKey();
-  if (!key || key.length < 10) return null;
+  if (!key || key.length < 10) return { plan: null, reason: 'no_key' };
 
   const clausesText = buildClausesText(opts.retrieved);
   const prompt = buildPrompt(opts, clausesText);
@@ -201,8 +227,8 @@ export async function generateActionPlan(opts: GenerateOptions): Promise<LlmActi
     }
 
     const plan = parsed !== null ? normalizeAndGround(parsed, clausesText) : null;
-    if (plan) return plan;
+    if (plan) return { plan };
   }
 
-  return null;
+  return { plan: null, reason: 'rejected' };
 }

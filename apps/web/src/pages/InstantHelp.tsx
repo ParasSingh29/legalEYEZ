@@ -17,7 +17,7 @@ import VerticalTimeline from '@/components/VerticalTimeline';
 import { sanitizePIILocally } from '@/lib/pii';
 import { startWavRecording, WavRecorderSession } from '@/lib/audio';
 import { runLocalTriage } from '@/lib/localRag';
-import { getStoredApiKey, setStoredApiKey } from '@/lib/llm';
+import { TriageServiceError, getStoredApiKey, setStoredApiKey } from '@/lib/llm';
 
 const IS_STATIC_PAGES = import.meta.env.BASE_URL !== '/';
 
@@ -134,8 +134,14 @@ const InstantHelp = () => {
         setResult(localRes);
       }
     } catch (err) {
-      setError('Could not complete emergency triage analysis. Please try again.');
-      console.error(err);
+      if (err instanceof TriageServiceError) {
+        // AI was requested (consent on) but unavailable — do NOT silently
+        // substitute the rule-based plan; surface the explicit message.
+        setError(err.message);
+      } else {
+        setError('Could not complete emergency triage analysis. Please try again.');
+        console.error(err);
+      }
     } finally {
       setLoading(false);
     }

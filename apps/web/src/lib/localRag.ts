@@ -1,5 +1,6 @@
 import type { FeatureExtractionPipeline, Tensor } from '@xenova/transformers';
-import { generateActionPlan } from '@/lib/llm';
+import { TriageServiceError, generateActionPlan } from '@/lib/llm';
+import type { LlmActionPlan } from '@/lib/llm';
 import corpusData from '@/data/indian_statutes.json';
 import { sanitizePIILocally } from '@/lib/pii';
 
@@ -164,22 +165,39 @@ export async function runLocalTriage(
   // AI-generated narrative (Gemini, visitor's key, consent-gated).
   // On-device retrieval above provides the grounding: the model may only cite
   // the retrieved statutes, and any cited section is re-checked against them
-  // (see llm.ts). Falls back to the rule-based plan when no key is stored,
-  // consent is off, or the model/grounding check fails.
-  const llmPlan = consentHostedLlm
-    ? await generateActionPlan({
-        sanitizedQuery: sanitized,
-        language,
-        isEmergency,
-        retrieved: ranked.map((r) => ({
-          act: r.statute.act,
-          section: r.statute.section,
-          title: r.statute.title,
-          excerpt: r.statute.excerpt,
-          guidance: r.statute.guidance,
-        })),
-      })
-    : null;
+  // (see llm.ts).
+  //
+  // Policy: when the user opts into AI (consent on) but the AI service is
+  // unavailable (no key, or all model attempts / grounding failed), we DO NOT
+  // silently substitute the scripted rule-based plan. Instead we surface an
+  // explicit "AI service unavailable" error so the user knows the AI answer
+  // did not arrive. The rule-based plan is used only when consent is off.
+  let llmPlan: LlmActionPlan | null = null;
+  if (consentHostedLlm) {
+    const outcome = await generateActionPlan({
+      sanitizedQuery: sanitized,
+      language,
+      isEmergency,
+      retrieved: ranked.map((r) => ({
+        act: r.statute.act,
+        section: r.statute.section,
+        title: r.statute.title,
+        excerpt: r.statute.excerpt,
+        guidance: r.statute.guidance,
+      })),
+    });
+    if (outcome.plan) {
+      llmPlan = outcome.plan;
+    } else if (outcome.reason === 'no_key') {
+      throw new TriageServiceError(
+        'AI service not available: no Gemini API key set. Paste a key to enable AI answers, or switch to rule-based mode.'
+      );
+    } else {
+      throw new TriageServiceError(
+        'AI service currently unavailable due to heavy load or a failed response. Please try again in a moment.'
+      );
+    }
+  }
   const llmUsed = llmPlan !== null;
 
   let authorities = [
